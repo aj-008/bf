@@ -10,8 +10,9 @@
  * anything else is a comment
  */
 
-#define BENCHMARK
+// #define BENCHMARK
 
+#include <cstring>
 #include <fstream>
 #include <iostream>
 #include <map>
@@ -19,8 +20,10 @@
 #include <stack>
 #include <stdint.h>
 #include <string_view>
+#include <sys/mman.h>
 #include <termios.h>
 #include <unistd.h>
+#include <utility>
 #include <vector>
 
 // Choose to specify the underlying type of Opcode to
@@ -36,6 +39,30 @@ enum class Opcode : uint8_t {
     SET0,
     SCAN,
     MUL,
+};
+
+class CodeBuffer {
+  public:
+    void emit(std::initializer_list<uint8_t> bytes) {
+
+        code_.insert(code_.end(), bytes.begin(), bytes.end());
+    }
+
+    void emit32(int32_t value) {
+        size_t pos = code_.size();
+        code_.resize(pos + sizeof(int32_t));
+        std::memcpy(code_.data() + pos, &value, sizeof(int32_t));
+    }
+
+    void patch32(size_t pos, int32_t value) {
+        std::memcpy(code_.data() + pos, &value, sizeof(int32_t));
+    }
+
+    size_t size() const { return code_.size(); }
+    const uint8_t *data() const { return code_.data(); }
+
+  private:
+    std::vector<uint8_t> code_;
 };
 
 // Choice of order here is 1B, 2B, 4B,
@@ -372,6 +399,92 @@ void run(const std::vector<Instruction> &instructions) {
     }
 }
 
+CodeBuffer jit(const std::vector<Instruction> &in) {
+    CodeBuffer buf{};
+    std::vector<size_t> instr_offsets(in.size() + 1);
+    std::vector<std::pair<size_t, int32_t>> forward_patches;
+    buf.emit({0x53});
+    buf.emit({0x48, 0x89, 0xFB});
+    for (size_t idx = 0; idx < in.size(); ++idx) {
+        const Instruction &i = in[idx];
+        instr_offsets[idx] = buf.size();
+
+        switch (i.op) {
+        case Opcode::NOP:
+            break;
+        case Opcode::MOV:
+            buf.emit({0x48, 0x81, 0xC3});
+            buf.emit32(i.arg);
+            break;
+        case Opcode::ADD:
+            buf.emit({0x80, 0x83});
+            buf.emit32(i.offset);
+            buf.emit({static_cast<uint8_t>(i.arg)});
+            break;
+        case Opcode::IN:
+            buf.emit({0x48, 0x8D, 0xB3});
+            buf.emit32(i.offset);
+            buf.emit({0xC6, 0x06, 0x00});
+            buf.emit({0xB8, 0x00, 0x00, 0x00, 0x00, 0xBF, 0x00, 0x00, 0x00,
+                      0x00, 0xBA, 0x01, 0x00, 0x00, 0x00, 0x0F, 0x05});
+            break;
+        case Opcode::OUT:
+            buf.emit({0x48, 0x8D, 0xB3});
+            buf.emit32(i.offset);
+            buf.emit({0xB8, 0x01, 0x00, 0x00, 0x00, 0xBF, 0x01, 0x00, 0x00,
+                      0x00, 0xBA, 0x01, 0x00, 0x00, 0x00, 0x0F, 0x05});
+            break;
+        case Opcode::JZ: {
+            buf.emit({0x80, 0x3B, 0x00});
+            buf.emit({0x0F, 0x84});
+            size_t patch_pos = buf.size();
+            buf.emit32(0);
+            forward_patches.push_back({patch_pos, i.arg});
+            break;
+        }
+        case Opcode::JNZ: {
+            buf.emit({0x80, 0x3B, 0x00});
+            buf.emit({0x0F, 0x85});
+            size_t next_ip = buf.size() + 4;
+            int32_t rel32 =
+                static_cast<int32_t>(instr_offsets[i.arg + 1] - next_ip);
+            buf.emit32(rel32);
+            break;
+        }
+        case Opcode::SET0:
+            buf.emit({0xC6, 0x83});
+            buf.emit32(i.offset);
+            buf.emit({0});
+            break;
+        case Opcode::SCAN:
+            buf.emit({0x80, 0x3B, 0x00});
+            buf.emit({0x74, 0x09});
+            buf.emit({0x48, 0x81, 0xC3});
+            buf.emit32(i.arg);
+            buf.emit({0xEB, 0xF2});
+            break;
+        case Opcode::MUL:
+            buf.emit({0x0F, 0xB6, 0x83});
+            buf.emit32(i.offset);
+            buf.emit({0x69, 0xC0});
+            buf.emit32(i.factor);
+            buf.emit({0x00, 0x83});
+            buf.emit32(i.arg);
+            break;
+        }
+    }
+    instr_offsets[in.size()] = buf.size();
+
+    for (auto [patch_pos, target_idx] : forward_patches) {
+        size_t next_ip = patch_pos + 4;
+        int32_t rel32 =
+            static_cast<int32_t>(instr_offsets[target_idx + 1] - next_ip);
+        buf.patch32(patch_pos, rel32);
+    }
+    buf.emit({0x5B, 0xC3});
+    return buf;
+}
+
 int main(int argc, char **argv) {
     std::ifstream file;
     if (argc == 2) {
@@ -391,7 +504,26 @@ int main(int argc, char **argv) {
 
     std::vector<Instruction> instructions = compile(input);
 
-    run(instructions);
+    // run(instructions);
+
+    // FOR JIT USE
+
+    CodeBuffer program = jit(instructions);
+    void *code = mmap(nullptr, program.size(), PROT_READ | PROT_WRITE,
+                      MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (code == MAP_FAILED)
+        throw std::runtime_error("mmap failed");
+
+    std::memcpy(code, program.data(), program.size());
+    if (mprotect(code, program.size(), PROT_READ | PROT_EXEC) == -1) {
+        munmap(code, program.size());
+        throw std::runtime_error("mprotect failed");
+    }
+
+    auto jitfunc = reinterpret_cast<void (*)(uint8_t *)>(code);
+
+    jitfunc(mem);
+    munmap(code, program.size());
 
 #ifdef BENCHMARK
     std::cout << "\nEnd of program\nInstructions: " << instr_num << "\n";

@@ -99,3 +99,32 @@ Executed in    3.92 secs    fish           external
                                                          #      nan %  tma_retiring             (0.00%)
 
        3.456135309 +- 0.051851670 seconds time elapsed  ( +-  1.50% )
+
+
+
+Added JIT compilation:
+ Performance counter stats for 'taskset -c 0 ./bf mb.bf' (5 runs):
+
+                 0      context-switches:u               #      0.0 cs/sec  cs_per_second
+                 0      cpu-migrations:u                 #      0.0 migrations/sec  migrations_per_second
+               235      page-faults:u                    #    488.4 faults/sec  page_faults_per_second  ( +-  0.17% )
+            481.21 msec task-clock:u                     #      nan CPUs  CPUs_utilized         ( +- 10.14% )
+        11,814,638      cpu_core/branch-misses/u         #      0.9 %  branch_miss_rate         ( +-  0.27% )  (99.81%)
+     1,332,486,075      cpu_core/branches/u              #   2769.0 M/sec  branch_frequency     ( +-  0.06% )  (99.81%)
+     1,926,130,883      cpu_core/cpu-cycles/u            #      4.0 GHz  cycles_frequency       ( +-  0.10% )  (99.81%)
+     4,570,753,851      cpu_core/instructions/u          #      2.4 instructions  insn_per_cycle  ( +-  0.06% )  (99.81%)
+           586,340      cpu_atom/branch-misses/u         #      7.0 %  branch_miss_rate         ( +- 51.60% )  (0.19%)
+        14,092,235      cpu_atom/branches/u              #     29.3 M/sec  branch_frequency     ( +- 28.53% )  (0.19%)
+       123,373,958      cpu_atom/cpu-cycles/u            #      0.3 GHz  cycles_frequency       ( +- 25.22% )  (0.19%)
+        67,380,300      cpu_atom/instructions/u          #      0.5 instructions  insn_per_cycle  ( +- 27.46% )  (0.19%)
+ TopdownL1 (cpu_core) #     14.2 %  tma_bad_speculation
+                                                         #     28.6 %  tma_frontend_bound       ( +-  0.12% )  (99.81%)
+                                                         #     13.1 %  tma_backend_bound
+                                                         #     44.1 %  tma_retiring             ( +-  0.13% )  (99.81%)
+ TopdownL1 (cpu_atom) #      nan %  tma_bad_speculation      ( +- 43.69% )  (0.00%)
+                                                         #      nan %  tma_backend_bound        ( +- 46.07% )  (0.00%)
+                                                         #      nan %  tma_frontend_bound       ( +-100.00% )  (0.00%)
+                                                         #      nan %  tma_retiring             (0.00%)
+
+       0.481861345 +- 0.048775671 seconds time elapsed  ( +- 10.12% )
+Pushed number of instructions per bytecode operation from 26 -> 3
