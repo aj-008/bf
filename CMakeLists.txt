@@ -31,3 +31,7 @@ endif()
 if(BF_BENCHMARK)
   target_compile_definitions(bf PRIVATE BENCHMARK)
 endif()
+
+enable_testing()
+add_test(NAME bf_programs
+         COMMAND ${CMAKE_SOURCE_DIR}/test/run_tests.sh $<TARGET_FILE:bf>)
