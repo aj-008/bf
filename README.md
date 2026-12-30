@@ -1,5 +1,6 @@
-# bf
+[![CI](https://github.com/aj-008/bf/actions/workflows/ci.yml/badge.svg)](https://github.com/aj-008/bf/actions/workflows/ci.yml)
 
+# bf  
 An optimizing Brainfuck interpreter and x86-64 JIT compiler in C++20.
 
 Improvements were tracked over iterations, bringing performance from 
