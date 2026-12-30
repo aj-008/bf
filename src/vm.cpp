@@ -1,15 +1,21 @@
 #include "vm.hpp"
+#include <iostream>
 #include <stdexcept>
-#include <termios.h>
 #include <unistd.h>
 
-// #define BENCHMARK
+// Build with -DBENCHMARK to count executed instructions.
+#ifdef BENCHMARK
+#include <map>
+#include <string>
+#endif
+
+namespace {
 
 #ifdef BENCHMARK
 uint64_t instr_num = 0;
 std::map<Opcode, uint64_t> counts{};
 
-std::string opcodeName(Opcode op) {
+std::string opcode_name(Opcode op) {
     switch (op) {
     case Opcode::NOP:
         return "NOP";
@@ -36,32 +42,24 @@ std::string opcodeName(Opcode op) {
 }
 #endif
 
-constexpr int MAX_SIZE = 30000;
-inline uint8_t mem[MAX_SIZE] = {};
-
-static void checkBounds(int dest) {
-    if (dest >= MAX_SIZE || dest < 0) {
+void check_bounds(int dest) {
+    if (dest < 0 || dest >= static_cast<int>(TAPE_SIZE))
         throw std::runtime_error("out of bounds access");
-    } else {
-        return;
-    }
 }
 
-static char getUnbufferedChar() {
-    termios oldt, newt;
-    tcgetattr(STDIN_FILENO, &oldt);
-    newt = oldt;
-    newt.c_lflag &= ~(ICANON | ECHO);
-    tcsetattr(STDIN_FILENO, TCSANOW, &newt);
-
-    char c = 0;
-    read(STDIN_FILENO, &c, 1);
-
-    tcsetattr(STDIN_FILENO, TCSANOW, &oldt);
+// Reads one byte from stdin
+// EOF or an error gives 0
+uint8_t read_char() {
+    uint8_t c = 0;
+    if (read(STDIN_FILENO, &c, 1) != 1)
+        return 0;
     return c;
 }
 
-void run(const std::vector<Instruction> &instructions) {
+} // namespace
+
+void run_vm(const std::vector<Instruction> &instructions) {
+    std::vector<uint8_t> mem(TAPE_SIZE);
     int pointer = 0;
 
     for (size_t ip = 0; ip < instructions.size(); ip++) {
@@ -70,52 +68,54 @@ void run(const std::vector<Instruction> &instructions) {
         switch (i.op) {
         case Opcode::MOV:
             dest += i.arg;
-            checkBounds(dest);
+            check_bounds(dest);
             pointer = dest;
             break;
         case Opcode::ADD:
             dest += i.offset;
-            checkBounds(dest);
-            mem[dest] += i.arg;
+            check_bounds(dest);
+            mem[dest] = static_cast<uint8_t>(mem[dest] + i.arg);
             break;
         case Opcode::IN:
             dest += i.offset;
-            checkBounds(dest);
-            mem[dest] = static_cast<unsigned char>(getUnbufferedChar());
+            check_bounds(dest);
+            mem[dest] = read_char();
             break;
         case Opcode::OUT:
             dest += i.offset;
-            checkBounds(dest);
+            check_bounds(dest);
+            putchar(mem[dest]);
             break;
         case Opcode::JZ:
             if (mem[pointer] == 0) {
-                ip = i.arg;
+                ip = static_cast<size_t>(i.arg);
             }
             break;
         case Opcode::JNZ:
             if (mem[pointer] != 0) {
-                ip = i.arg;
+                ip = static_cast<size_t>(i.arg);
             }
             break;
         case Opcode::SET0:
             dest += i.offset;
-            checkBounds(dest);
+            check_bounds(dest);
             mem[dest] = 0;
             break;
         case Opcode::SCAN:
             while (mem[pointer] != 0) {
                 dest = pointer + i.arg;
-                checkBounds(dest);
+                check_bounds(dest);
                 pointer = dest;
             }
             break;
         case Opcode::MUL: {
             int src = pointer + i.offset;
-            checkBounds(src);
+            check_bounds(src);
             if (mem[src] != 0) {
                 dest = pointer + i.arg;
-                checkBounds(dest);
-                mem[dest] += mem[src] * i.factor;
+                check_bounds(dest);
+                mem[dest] =
+                    static_cast<uint8_t>(mem[dest] + mem[src] * i.factor);
             }
             break;
         }
@@ -131,7 +131,7 @@ void run(const std::vector<Instruction> &instructions) {
 #ifdef BENCHMARK
     std::cout << "\nEnd of program\nInstructions: " << instr_num << "\n";
     for (auto c : counts) {
-        std::cout << opcodeName(c.first) << " instructions: " << c.second
+        std::cout << opcode_name(c.first) << " instructions: " << c.second
                   << "\n";
     }
 #endif
